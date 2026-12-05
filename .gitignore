@@ -1,0 +1,25 @@
+# Visual Studio / build output
+.vs/
+x64/
+museum/
+*.user
+*.ilk
+*.pdb
+*.obj
+*.tlog
+*.log
+
+# Local test output
+debug_ui.txt
+run_out*.txt
+run_err*.txt
+
+# Large raw screenshots: keep the 10 demo PNGs and the two click-test PNGs
+screenshots/*.bmp
+screenshots/photo_*.png
+!screenshots/photo_10.png
+!screenshots/photo_11.png
+
+# Keep only the portable ZIP in the repo
+dist/*.zip
+!dist/3D_Memory_Museum.zip

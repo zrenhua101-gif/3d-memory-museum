@@ -23,3 +23,9 @@ screenshots/photo_*.png
 # Keep only the portable ZIP in the repo
 dist/*.zip
 !dist/3D_Memory_Museum.zip
+
+# Local research / build intermediates (not part of the deliverable)
+report_materials/
+patch/
+build_tech_doc.py
+doc_dump.txt

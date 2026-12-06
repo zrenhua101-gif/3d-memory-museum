@@ -901,10 +901,10 @@ static CamState currentCamState() {
 static void startCamAnimTo(const CamState& to, float dur) {
     gCamFrom = currentCamState();
     gCamTo = to;
-    // turn the short way around instead of spinning past 180 degrees
+    // yaw is stored in radians: take the short arc, not a whole number of turns
     float dy = gCamTo.yaw - gCamFrom.yaw;
-    while (dy > 180.0f)  dy -= 360.0f;
-    while (dy < -180.0f) dy += 360.0f;
+    while (dy >  PI_F) dy -= 2.0f * PI_F;
+    while (dy < -PI_F) dy += 2.0f * PI_F;
     gCamTo.yaw = gCamFrom.yaw + dy;
     gCamT = 0.0f;
     gCamDur = (dur > 0.05f) ? dur : 0.05f;
@@ -1324,7 +1324,159 @@ static void drawWallDecor() {
     drawObj(OBJ_FRAME_WOOD,  4.3f, 2.55f, -ROOM_Z + 0.075f, 0.0f);
 }
 
+// ---------------------------------------------------------------- wall art
+// The frames used to read as black rectangles because the panel material is
+// almost black and the walls only receive ambient/fill light.  These small
+// unlit compositions sit just in front of the panel, behind the wooden frame,
+// so the walls read as a curated gallery instead of empty black holes.
+static float gArtZ = 0.0f;   // tiny per-layer offset: avoids coplanar z-fighting
+
+static void artRect(float x0, float y0, float x1, float y1, float r, float g, float b) {
+    float k = 1.0f - 0.55f * gFocusBlend;
+    float z = gArtZ;
+    gArtZ += 0.0012f;
+    glColor3f(r * k, g * k, b * k);
+    glBegin(GL_QUADS);
+    glVertex3f(x0, y0, z);
+    glVertex3f(x1, y0, z);
+    glVertex3f(x1, y1, z);
+    glVertex3f(x0, y1, z);
+    glEnd();
+}
+
+static void artCircle(float cx, float cy, float rad, float r, float g, float b) {
+    float k = 1.0f - 0.55f * gFocusBlend;
+    float z = gArtZ + 0.0006f;
+    gArtZ += 0.0012f;
+    glColor3f(r * k, g * k, b * k);
+    glBegin(GL_TRIANGLE_FAN);
+    glVertex3f(cx, cy, z);
+    for (int i = 0; i <= 32; i++) {
+        float a = 2.0f * PI_F * (float)i / 32.0f;
+        glVertex3f(cx + cosf(a) * rad, cy + sinf(a) * rad, z);
+    }
+    glEnd();
+}
+
+static void drawArtPanel(float x, float y, float z, float rotY, int variant) {
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_LIGHTING);
+    glPushMatrix();
+    glTranslatef(x, y, z);
+    glRotatef(rotY, 0.0f, 1.0f, 0.0f);
+    gArtZ = 0.0f;
+
+    // warm paper mount around a slightly smaller print
+    artRect(-0.72f, -0.46f, 0.72f, 0.46f, 0.44f, 0.40f, 0.33f);
+    glPushMatrix();
+    glScalef(0.86f, 0.86f, 1.0f);
+
+    switch (variant % 6) {
+        case 0: // low sun over a dark horizon
+            artRect(-0.72f, 0.10f, 0.72f, 0.46f, 0.22f, 0.25f, 0.30f);
+            artRect(-0.72f, -0.46f, 0.72f, 0.10f, 0.35f, 0.17f, 0.12f);
+            artRect(-0.72f, -0.08f, 0.72f, 0.02f, 0.55f, 0.35f, 0.20f);
+            artCircle(0.22f, 0.04f, 0.16f, 0.82f, 0.62f, 0.32f);
+            break;
+        case 1: // window / grid
+            artRect(-0.72f, -0.46f, 0.72f, 0.46f, 0.16f, 0.20f, 0.25f);
+            for (int i = 0; i < 3; i++) {
+                float cx = -0.42f + (float)i * 0.38f;
+                artRect(cx, -0.34f, cx + 0.15f, 0.34f, 0.47f, 0.42f, 0.32f);
+            }
+            artRect(-0.62f, -0.03f, 0.62f, 0.02f, 0.55f, 0.46f, 0.32f);
+            break;
+        case 2: // arch
+            artRect(-0.72f, -0.46f, 0.72f, 0.46f, 0.48f, 0.42f, 0.33f);
+            artRect(-0.56f, -0.38f, 0.10f, 0.10f, 0.33f, 0.15f, 0.11f);
+            artCircle(-0.23f, 0.10f, 0.26f, 0.33f, 0.15f, 0.11f);
+            artRect(-0.08f, -0.38f, 0.58f, -0.30f, 0.20f, 0.18f, 0.15f);
+            break;
+        case 3: // horizontal landscape bands
+            artRect(-0.72f, -0.46f, 0.72f, 0.46f, 0.46f, 0.42f, 0.36f);
+            artRect(-0.72f, 0.14f, 0.72f, 0.46f, 0.26f, 0.29f, 0.31f);
+            artRect(-0.72f, -0.02f, 0.72f, 0.14f, 0.54f, 0.40f, 0.24f);
+            artRect(-0.72f, -0.46f, 0.72f, -0.02f, 0.21f, 0.17f, 0.13f);
+            break;
+        case 4: // memory grid
+            artRect(-0.72f, -0.46f, 0.72f, 0.46f, 0.42f, 0.39f, 0.34f);
+            for (int gy = 0; gy < 2; gy++) {
+                for (int gx = 0; gx < 3; gx++) {
+                    float x0 = -0.56f + (float)gx * 0.38f;
+                    float y0 = -0.30f + (float)gy * 0.38f;
+                    float br = 0.18f + 0.04f * (float)((gx + gy * 2) % 3);
+                    artRect(x0, y0, x0 + 0.26f, y0 + 0.24f, br, br * 0.95f, br * 0.82f);
+                }
+            }
+            break;
+        default: // quiet circle
+            artRect(-0.72f, -0.46f, 0.72f, 0.46f, 0.17f, 0.20f, 0.22f);
+            artCircle(-0.04f, 0.00f, 0.28f, 0.55f, 0.47f, 0.33f);
+            artCircle(0.10f, 0.10f, 0.10f, 0.72f, 0.60f, 0.36f);
+            break;
+    }
+
+    glPopMatrix();   // print scale
+    glPopMatrix();   // wall placement
+    glEnable(GL_LIGHTING);
+    glColor3f(1.0f, 1.0f, 1.0f);
+}
+
+static void drawWallArt() {
+    drawArtPanel(-ROOM_X + 0.060f, 2.45f, -4.2f,  90.0f, 0);
+    drawArtPanel(-ROOM_X + 0.060f, 2.45f, -8.4f,  90.0f, 1);
+    drawArtPanel( ROOM_X - 0.060f, 2.45f, -4.2f, -90.0f, 2);
+    drawArtPanel( ROOM_X - 0.060f, 2.45f, -8.4f, -90.0f, 3);
+    drawArtPanel(-4.3f, 2.55f, -ROOM_Z + 0.060f, 0.0f, 4);
+    drawArtPanel( 4.3f, 2.55f, -ROOM_Z + 0.060f, 0.0f, 5);
+}
+
+// A low runner down the central aisle.  Unlit strips keep it reading as fabric
+// instead of another glossy surface; the thin gold piping ties it to the focus
+// rings and the pedestal plaques.
+static void drawRunner() {
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_LIGHTING);
+    float k = 1.0f - 0.55f * gFocusBlend;
+    glColor3f(0.10f * k, 0.075f * k, 0.070f * k);
+    flatBox(V3(0.0f, 0.002f, -4.9f), V3(2.30f, 0.004f, 7.20f));
+    glColor3f(0.30f * k, 0.13f * k, 0.13f * k);
+    flatBox(V3(0.0f, 0.004f, -4.9f), V3(2.14f, 0.004f, 7.00f));
+    glColor3f(0.37f * k, 0.17f * k, 0.16f * k);
+    flatBox(V3(0.0f, 0.005f, -4.9f), V3(1.86f, 0.003f, 6.72f));
+    glColor3f(0.62f * k, 0.48f * k, 0.26f * k);
+    flatBox(V3(-0.99f, 0.006f, -4.9f), V3(0.018f, 0.003f, 6.74f));
+    flatBox(V3( 0.99f, 0.006f, -4.9f), V3(0.018f, 0.003f, 6.74f));
+    flatBox(V3(0.0f, 0.006f, -1.44f), V3(1.86f, 0.003f, 0.018f));
+    flatBox(V3(0.0f, 0.006f, -8.36f), V3(1.86f, 0.003f, 0.018f));
+    glEnable(GL_LIGHTING);
+    glColor3f(1.0f, 1.0f, 1.0f);
+}
+
+static void drawPedestalPlaque(float x, float z, float k) {
+    glDisable(GL_LIGHTING);
+    glDisable(GL_TEXTURE_2D);
+    glColor3f(0.58f * k, 0.45f * k, 0.24f * k);
+    flatBox(V3(x, 0.840f, z + 0.284f), V3(0.36f, 0.100f, 0.009f));
+    glColor3f(0.16f * k, 0.155f * k, 0.150f * k);
+    flatBox(V3(x, 0.840f, z + 0.290f), V3(0.32f, 0.070f, 0.007f));
+    glColor3f(0.76f * k, 0.62f * k, 0.36f * k);
+    flatBox(V3(x, 0.610f, z + 0.295f), V3(0.19f, 0.006f, 0.004f));
+    glEnable(GL_LIGHTING);
+    glColor3f(1.0f, 1.0f, 1.0f);
+}
+
 static void drawLightFixtures() {
+    // slim ceiling tracks make the seven spotlights read as one lighting rig
+    glDisable(GL_LIGHTING);
+    glDisable(GL_TEXTURE_2D);
+    glColor3f(0.115f, 0.115f, 0.122f);
+    flatBox(V3(-3.4f, ROOM_H - 0.022f, -6.0f), V3(0.035f, 0.025f, 10.6f));
+    flatBox(V3( 3.4f, ROOM_H - 0.022f, -6.0f), V3(0.035f, 0.025f, 10.6f));
+    flatBox(V3( 0.0f, ROOM_H - 0.022f, DIORAMA_Z), V3(0.035f, 0.025f, 0.85f));
+    glEnable(GL_LIGHTING);
+    glColor3f(1.0f, 1.0f, 1.0f);
+
     for (int i = 0; i < 6; i++) {
         drawObj(OBJ_SPOT_FIXTURE, gExhibits[i].x, ROOM_H - 0.05f, gExhibits[i].z, 0.0f);
         drawObj(OBJ_CEILING_GLOW, gExhibits[i].x, ROOM_H - 0.11f, gExhibits[i].z, 0.0f);
@@ -1383,6 +1535,7 @@ static void drawSelectionFx() {
 
 static void drawExhibit(int idx, float x, float z, float spin) {
     drawObj(OBJ_PEDESTAL, x, 0.0f, z, 0.0f);
+    drawPedestalPlaque(x, z, (idx == gSelected) ? 0.90f : 1.0f - 0.55f * gFocusBlend);
     gEmitBoost = (idx == gSelected) ? 0.26f * gFocusBlend : 0.0f;
     glPushMatrix();
     glTranslatef(x, PED_TOP, z);
@@ -1449,7 +1602,9 @@ static void renderScene() {
 
     setupLights();
     drawRoom();
+    drawRunner();
     drawWallDecor();
+    drawWallArt();
     drawLightFixtures();
 
     // contact shadows on the floor

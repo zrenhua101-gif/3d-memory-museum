@@ -52,7 +52,7 @@ build_release.bat
 ## 구성
 
 ```text
-museum.cpp              Win32 + OpenGL 소스 (약 2,274줄)
+museum.cpp              Win32 + OpenGL 소스 (약 2,429줄)
 museum.sln / .vcxproj   Visual Studio 2022 프로젝트
 models\                 OBJ 모델 24개 (실행 시 로드)
 screenshots\            데모 이미지 10장 + 실제 클릭/마우스 테스트 이미지

@@ -55,6 +55,9 @@ static POINT gMouseLast;
 static int   gMouseX = SCR_W / 2, gMouseY = SCR_H / 2;
 static int   gMouseDragDist = 0;
 static bool  gMouseDragged = false;
+static bool  gMouseLook = false;      // game-style pointer lock, enabled for the interactive window
+static bool  gCursorHidden = false;
+static POINT gLastCursor = {0, 0};
 static bool  gWantShot = false;
 
 // ------------------------------------------------------------------ small math
@@ -1161,7 +1164,7 @@ static void buildHintTexture() {
     uiFill(c, 0, 0, UI_HINT_W, UI_HINT_H, RGB(14, 16, 21));
     uiFill(c, 0, 0, 3, UI_HINT_H, RGB(178, 148, 86));
     uiText(c.dc, 18, 9, 13, FW_NORMAL, RGB(186, 191, 202),
-           L"전시품을 클릭해 자세히 보기   ·   드래그로 둘러보기   ·   WASD 이동   ·   F12 스크린샷");
+           L"마우스로 둘러보기   ·   클릭해 선택   ·   M 자유 커서   ·   WASD 이동   ·   F12 스크린샷");
 
     uiUpload(c, gHintTex);
     uiCanvasEnd(c);
@@ -1200,6 +1203,33 @@ static void drawUiTexture(const UITexture& t, float x, float y, float w, float h
     glEnd();
 }
 
+static void drawCrosshair() {
+    if (!gMouseLook) return;
+    float cx = (float)gW * 0.5f;
+    float cy = (float)gH * 0.5f;
+    bool hot = (gHover >= 0);
+
+    glDisable(GL_TEXTURE_2D);
+    if (hot) glColor4f(1.00f, 0.84f, 0.46f, 0.95f);
+    else     glColor4f(0.93f, 0.95f, 1.00f, 0.75f);
+
+    glLineWidth(2.0f);
+    glBegin(GL_LINES);
+    glVertex2f(cx - 14.0f, cy); glVertex2f(cx - 5.0f, cy);
+    glVertex2f(cx + 5.0f, cy);  glVertex2f(cx + 14.0f, cy);
+    glVertex2f(cx, cy - 14.0f); glVertex2f(cx, cy - 5.0f);
+    glVertex2f(cx, cy + 5.0f);  glVertex2f(cx, cy + 14.0f);
+    glEnd();
+
+    glPointSize(3.0f);
+    glBegin(GL_POINTS);
+    glVertex2f(cx, cy);
+    glEnd();
+    glPointSize(1.0f);
+    glLineWidth(1.0f);
+    glEnable(GL_TEXTURE_2D);
+}
+
 static void drawOverlay() {
     float s = uiScale();
 
@@ -1227,6 +1257,8 @@ static void drawOverlay() {
         infoCardRect(x, y, w, h);
         drawUiTexture(gInfoTex, x, y, w, h, 0.97f * gInfoAlpha);
     }
+
+    drawCrosshair();
 
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
     glDisable(GL_BLEND);
@@ -1640,6 +1672,40 @@ static bool captureFrame(const char* baseName, int w, int h) {
 }
 
 // ------------------------------------------------------------ window & context
+static void setCursorHidden(bool hidden) {
+    if (hidden == gCursorHidden) return;
+    ShowCursor(hidden ? FALSE : TRUE);
+    gCursorHidden = hidden;
+}
+
+static void centerMouse() {
+    if (!gHwnd) return;
+    RECT rc;
+    GetClientRect(gHwnd, &rc);
+    gMouseX = (rc.right - rc.left) / 2;
+    gMouseY = (rc.bottom - rc.top) / 2;
+    POINT p;
+    p.x = gMouseX;
+    p.y = gMouseY;
+    ClientToScreen(gHwnd, &p);
+    if (SetCursorPos(p.x, p.y)) {
+        gLastCursor.x = p.x;
+        gLastCursor.y = p.y;
+    } else {
+        GetCursorPos(&gLastCursor);
+    }
+}
+
+static void setMouseLook(bool on) {
+    gMouseLook = on;
+    setCursorHidden(on);
+    if (on) {
+        centerMouse();
+    } else {
+        SetCursor(LoadCursorA(NULL, (LPCSTR)IDC_ARROW));
+    }
+}
+
 static void updateCamera(float dt) {
     gTimeSec += dt;
 
@@ -1647,6 +1713,48 @@ static void updateCamera(float dt) {
     float targetFocus = (gSelected >= 0) ? 1.0f : 0.0f;
     gFocusBlend += (targetFocus - gFocusBlend) * clampf(dt * 6.0f, 0.0f, 1.0f);
     gInfoAlpha  += (targetFocus - gInfoAlpha)  * clampf(dt * 8.0f, 0.0f, 1.0f);
+
+    // Game-style mouse look: the cursor is hidden and kept at the client
+    // centre.  Only apply a delta when the cursor actually moved; if the
+    // warp is refused (window not foreground) do not re-apply the same
+    // offset every frame.
+    if (gMouseLook && gHwnd && GetForegroundWindow() == gHwnd && !IsIconic(gHwnd)) {
+        RECT rc;
+        GetClientRect(gHwnd, &rc);
+        POINT center;
+        center.x = (rc.right - rc.left) / 2;
+        center.y = (rc.bottom - rc.top) / 2;
+        POINT screenCenter = center;
+        ClientToScreen(gHwnd, &screenCenter);
+
+        POINT mouse;
+        GetCursorPos(&mouse);
+        bool moved = (mouse.x != gLastCursor.x || mouse.y != gLastCursor.y);
+
+        if (moved) {
+            float dx = (float)(mouse.x - screenCenter.x);
+            float dy = (float)(mouse.y - screenCenter.y);
+
+            if (gCamAnim && (fabsf(dx) > 6.0f || fabsf(dy) > 6.0f))
+                cancelCamAnim();
+
+            if (!gCamAnim && (fabsf(dx) >= 1.0f || fabsf(dy) >= 1.0f)) {
+                gYaw += dx * 0.10f;
+                gPitch -= dy * 0.10f;
+                gPitch = clampf(gPitch, -1.15f, 1.15f);
+            }
+
+            if (SetCursorPos(screenCenter.x, screenCenter.y)) {
+                gLastCursor.x = screenCenter.x;
+                gLastCursor.y = screenCenter.y;
+            } else {
+                gLastCursor = mouse;     // warp refused: wait for a new movement
+            }
+        }
+
+        gMouseX = center.x;
+        gMouseY = center.y;
+    }
 
     // vertical movement: E or LeftShift = up, Q or LeftCtrl = down
     bool ctrlDown  = (GetAsyncKeyState(VK_LCONTROL) & 0x8000) != 0;
@@ -1670,7 +1778,7 @@ static void updateCamera(float dt) {
     } else {
         V3 fwd(sinf(gYaw), 0.0f, -cosf(gYaw));
         V3 right(cosf(gYaw), 0.0f, sinf(gYaw));
-        float speed = 3.2f;
+        float speed = 1.2f;
         if (gKeys[VK_TAB]) speed = 6.4f;   // Tab = run faster (LeftShift = camera up)
         V3 move(0, 0, 0);
         if (gKeys['W'] || gKeys[VK_UP])    move = vadd(move, fwd);
@@ -1786,6 +1894,7 @@ static LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             DestroyWindow(h);
             return 0;
         case WM_DESTROY:
+            setCursorHidden(false);
             PostQuitMessage(0);
             gRunning = false;
             return 0;
@@ -1807,6 +1916,7 @@ static LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 DestroyWindow(h);
                 return 0;
             }
+            if (!repeated && k == 'M') { setMouseLook(!gMouseLook); return 0; }
             if (k >= '1' && k <= '6') { abandonSelection(); setView(k - '1'); gSpinAngle = 0.0f; }
             if (!repeated && k == 'L') gLighting = !gLighting;
             if (!repeated && (k == 'R' || k == VK_SPACE)) gSpin = !gSpin;   // Space / R : pause - resume
@@ -1820,13 +1930,21 @@ static LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             // swallow a bare Alt press so the window menu does not take over
             if ((int)(wp & 0xFF) == VK_MENU) return 0;
             break;
+        case WM_KILLFOCUS:
+            setCursorHidden(false);
+            return 0;
+        case WM_SETFOCUS:
+            if (gMouseLook) { setCursorHidden(true); centerMouse(); }
+            return 0;
         case WM_SETCURSOR:
             if (LOWORD(lp) == HTCLIENT) {
+                if (gMouseLook) { SetCursor(NULL); return TRUE; }
                 SetCursor(LoadCursorA(NULL, (LPCSTR)(gHover >= 0 ? IDC_HAND : IDC_ARROW)));
                 return TRUE;
             }
             break;
         case WM_LBUTTONDOWN:
+            if (gMouseLook) return 0;          // click resolves on release at the crosshair
             gMouseDown = true;
             gMouseDragged = false;
             gMouseDragDist = 0;
@@ -1841,11 +1959,16 @@ static LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             int my = (int)(short)HIWORD(lp);
             gMouseDown = false;
             ReleaseCapture();
-            if (!gMouseDragged) handleExhibitClick(mx, my);
+            if (gMouseLook) {
+                handleExhibitClick(gW / 2, gH / 2);
+            } else if (!gMouseDragged) {
+                handleExhibitClick(mx, my);
+            }
             gMouseDragged = false;
             return 0;
         }
         case WM_MOUSEMOVE: {
+            if (gMouseLook) return 0;   // camera polls the cursor in updateCamera
             int mx = (int)(short)LOWORD(lp);
             int my = (int)(short)HIWORD(lp);
             gMouseX = mx;
@@ -2150,7 +2273,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
     }
 
     initShotIndex();
+    setMouseLook(true);
     interactiveLoop();
+    setCursorHidden(false);
     shutdownGL();
     if (gHwnd) DestroyWindow(gHwnd);
     return 0;

@@ -1211,22 +1211,14 @@ static void drawCrosshair() {
 
     glDisable(GL_TEXTURE_2D);
     if (hot) glColor4f(1.00f, 0.84f, 0.46f, 0.95f);
-    else     glColor4f(0.93f, 0.95f, 1.00f, 0.75f);
+    else     glColor4f(0.93f, 0.95f, 1.00f, 0.80f);
 
-    glLineWidth(2.0f);
-    glBegin(GL_LINES);
-    glVertex2f(cx - 14.0f, cy); glVertex2f(cx - 5.0f, cy);
-    glVertex2f(cx + 5.0f, cy);  glVertex2f(cx + 14.0f, cy);
-    glVertex2f(cx, cy - 14.0f); glVertex2f(cx, cy - 5.0f);
-    glVertex2f(cx, cy + 5.0f);  glVertex2f(cx, cy + 14.0f);
-    glEnd();
-
-    glPointSize(3.0f);
+    // a single dot instead of a four-tick crosshair
+    glPointSize(6.0f);
     glBegin(GL_POINTS);
     glVertex2f(cx, cy);
     glEnd();
     glPointSize(1.0f);
-    glLineWidth(1.0f);
     glEnable(GL_TEXTURE_2D);
 }
 
@@ -1739,8 +1731,8 @@ static void updateCamera(float dt) {
                 cancelCamAnim();
 
             if (!gCamAnim && (fabsf(dx) >= 1.0f || fabsf(dy) >= 1.0f)) {
-                gYaw += dx * 0.10f;
-                gPitch -= dy * 0.10f;
+                gYaw += dx * 0.005f;
+                gPitch -= dy * 0.005f;
                 gPitch = clampf(gPitch, -1.15f, 1.15f);
             }
 
@@ -1778,7 +1770,7 @@ static void updateCamera(float dt) {
     } else {
         V3 fwd(sinf(gYaw), 0.0f, -cosf(gYaw));
         V3 right(cosf(gYaw), 0.0f, sinf(gYaw));
-        float speed = 1.2f;
+        float speed = 3.2f;
         if (gKeys[VK_TAB]) speed = 6.4f;   // Tab = run faster (LeftShift = camera up)
         V3 move(0, 0, 0);
         if (gKeys['W'] || gKeys[VK_UP])    move = vadd(move, fwd);

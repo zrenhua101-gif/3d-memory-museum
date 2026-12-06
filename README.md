@@ -55,7 +55,7 @@ build_release.bat
 museum.cpp              Win32 + OpenGL 소스 (약 2,429줄)
 museum.sln / .vcxproj   Visual Studio 2022 프로젝트
 models\                 OBJ 모델 24개 (실행 시 로드)
-screenshots\            데모 이미지 10장 + 실제 클릭/마우스 테스트 이미지
+screenshots\            데모 이미지 10장 (01~10)
 test_evidence\          테스트 증거 이미지 14장
 dist_assets\            배포용 README(중/한)와 미리보기
 dist\                   포터블 ZIP (3D_Memory_Museum.zip)
